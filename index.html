@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>For you ♥</title>
+<style>
+  :root{color-scheme:dark;--bg:#000;--pink:#ff8fb8;--pink2:#ff6fa3;--pink3:#ffb3d1}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font-family:"Helvetica Neue",Arial,sans-serif}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  #stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;
+    transition:transform 1.2s cubic-bezier(.6,-0.1,.8,.4)}
+  #stage.gone{transform:translateY(120vh)}
+  .persp{perspective:900px}
+  .env{position:relative;width:min(260px,70vw);aspect-ratio:3/2;cursor:pointer;animation:float 2.4s ease-in-out infinite}
+  .env.open{animation:none}
+  @keyframes float{50%{transform:translateY(-8px)}}
+  .back{position:absolute;inset:0;background:var(--pink2);border-radius:6px}
+  .pocket{position:absolute;inset:0;background:var(--pink);border-radius:6px;
+    clip-path:polygon(0 100%,0 0,50% 58%,100% 0,100% 100%)}
+  .flap{position:absolute;left:0;right:0;top:0;height:62%;background:var(--pink3);
+    clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:top;transition:transform .8s ease;border-radius:6px 6px 0 0}
+  .env.open .flap{transform:rotateX(180deg)}
+  .hint{color:var(--pink3);font-size:22px;letter-spacing:2px;text-shadow:0 0 10px #ff4d94,0 0 24px #ff4d94;
+    animation:blink 1.6s ease-in-out infinite;cursor:pointer}
+  @keyframes blink{50%{opacity:.45}}
+  #neon{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.6);opacity:0;
+    font-size:clamp(30px,8vw,84px);font-weight:700;white-space:nowrap;color:#ffb3b3;letter-spacing:2px;pointer-events:none;
+    text-shadow:0 0 6px #fff,0 0 12px #ff1a3c,0 0 24px #ff1a3c,0 0 48px #ff0033,0 0 90px #ff0033;
+    transition:opacity 1.5s ease,transform 1.5s ease}
+  #neon.show{opacity:1;transform:translate(-50%,-50%) scale(1);animation:flicker 4s infinite 2s}
+  @keyframes flicker{0%,18%,22%,60%,64%,100%{opacity:1}20%,62%{opacity:.7}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="stage">
+  <div class="persp"><div class="env" id="env"><div class="back"></div><div class="pocket"></div><div class="flap"></div></div></div>
+  <div class="hint" id="hint">click on me</div>
+</div>
+<div id="neon">i love you</div>
+<script>
+(function(){
+  var cv=document.getElementById('c'),ctx=cv.getContext('2d'),W,H,dpr;
+  function resize(){dpr=window.devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+  addEventListener('resize',resize);resize();
+
+  // heart surface points: outline of a heart, scaled by layers to get a 3D volume
+  var pts=[],T=70,L=11;
+  for(var i=0;i<T;i++){
+    var t=i/T*Math.PI*2;
+    var hx=16*Math.pow(Math.sin(t),3);
+    var hy=13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+    for(var j=0;j<L;j++){
+      var u=(j/(L-1))*2-1, r=Math.sqrt(Math.max(0,1-u*u));
+      pts.push({x:hx*r,y:-hy*r+1,z:u*9});
+    }
+  }
+  var started=0,building=false,sparkOn=false,sparkStart=0,lastT=0;
+  // rising sparkles: hearts, stars and dots drifting bottom -> top
+  var GL=['\u2665','\u2665','\u2726','\u2022','\u2726'],sparks=[];
+  function mkSpark(initial){
+    var big=Math.random()<.12;
+    return {
+      x:Math.random()*W,
+      y:initial?Math.random()*H:H+20+Math.random()*60,
+      v:25+Math.random()*55,
+      fs:(9+Math.random()*5)*(big?1.7:1),
+      a:.28+Math.random()*.62,
+      lum:52+Math.random()*28,
+      hue:335+Math.random()*30,
+      g:GL[Math.floor(Math.random()*GL.length)],
+      ph:Math.random()*6.28,
+      tw:1.5+Math.random()*3,
+      sw:8+Math.random()*18,
+      sf:.4+Math.random()*.8
+    };
+  }
+  function drawSparks(now,dt){
+    var n=Math.round(Math.max(45,Math.min(120,W*H/9000)));
+    while(sparks.length<n)sparks.push(mkSpark(false));
+    var t=now/1000,appear=Math.min(1,(now-sparkStart)/2500);
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    for(var i=0;i<sparks.length;i++){
+      var s=sparks[i];
+      s.y-=s.v*dt;
+      if(s.y<-20){sparks[i]=mkSpark(false);continue}
+      var x=s.x+Math.sin(t*s.sf+s.ph)*s.sw;
+      var tw=.55+.45*Math.sin(t*s.tw+s.ph);
+      var fade=Math.min(1,s.y/(H*.3))*Math.min(1,(H+20-s.y)/60);
+      var al=s.a*tw*Math.max(0,fade)*appear;
+      if(al<.02)continue;
+      var col='hsla('+s.hue.toFixed(0)+',100%,'+s.lum.toFixed(0)+'%,'+al.toFixed(2)+')';
+      ctx.font=(s.fs*(.85+.3*tw)).toFixed(1)+'px Arial';
+      ctx.shadowColor=col;ctx.shadowBlur=8;
+      ctx.fillStyle=col;
+      ctx.fillText(s.g,x,s.y);
+    }
+    ctx.shadowBlur=0;
+  }
+  var env=document.getElementById('env'),stage=document.getElementById('stage'),
+      neon=document.getElementById('neon'),hint=document.getElementById('hint'),clicked=false;
+
+  function go(){
+    if(clicked)return;clicked=true;
+    hint.style.visibility='hidden';
+    env.classList.add('open');
+    setTimeout(function(){stage.classList.add('gone')},900);
+    setTimeout(function(){neon.classList.add('show');sparkOn=true;sparkStart=performance.now();
+      for(var i=0;i<60;i++)sparks.push(mkSpark(true))},1700);
+    setTimeout(function(){building=true;started=performance.now()},2200);
+  }
+  env.addEventListener('click',go);hint.addEventListener('click',go);
+
+  function frame(now){
+    ctx.clearRect(0,0,W,H);
+    var dt=Math.min(.05,(now-(lastT||now))/1000);lastT=now;
+    if(sparkOn)drawSparks(now,dt);
+    if(building){
+      var el=(now-started)/1000;
+      var show=Math.min(pts.length,Math.floor(el/3.5*pts.length));
+      var k=Math.min(W,H)/38*Math.min(1,.5+el/3);
+      // heartbeat: double pulse
+      var ph=(el%1.3)/1.3;
+      var beat=1+.09*(Math.exp(-Math.pow((ph-.1)*14,2))+.7*Math.exp(-Math.pow((ph-.32)*14,2)));
+      var a=el*.6,ca=Math.cos(a),sa=Math.sin(a),f=34;
+      var out=[];
+      for(var i=0;i<show;i++){
+        var p=pts[i],x=p.x*beat,y=p.y*beat,z=p.z*beat;
+        var rx=x*ca+z*sa,rz=-x*sa+z*ca;
+        var s=f/(f+rz*.5+18);
+        out.push({x:W/2+rx*k*s,y:H/2+y*k*s,s:s,z:rz});
+      }
+      out.sort(function(a,b){return b.z-a.z});
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      var base=Math.max(8,Math.min(W,H)/50);
+      for(var m=0;m<out.length;m++){
+        var o=out[m],d=Math.max(0,Math.min(1,(o.s-.75)/.55));
+        ctx.font='600 '+(base*o.s*1.4).toFixed(1)+'px Arial';
+        ctx.fillStyle='rgba(255,'+Math.round(40+d*50)+','+Math.round(80+d*60)+','+(.25+.75*d).toFixed(2)+')';
+        ctx.fillText('i love you',o.x,o.y);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
